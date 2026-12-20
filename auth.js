@@ -35,8 +35,13 @@ window.showLoginTab = function(tabName) {
 auth.onAuthStateChanged(async (user) => {
     if (user) {
         currentUser = user;
-        await loadUserData(user.uid);
-        showDashboard();
+        const loaded = await loadUserData(user.uid);
+        if (loaded) {
+            showDashboard();
+        }
+        // If loading failed, loadUserData has already signed the user out
+        // (which re-fires this listener with user = null and shows the login page)
+        // and/or shown an error message. Do not show the dashboard with no data.
     } else {
         currentUser = null;
         currentUserData = null;
@@ -138,6 +143,9 @@ logoutBtn.addEventListener('click', async () => {
 });
 
 // Load user data from Firestore
+// Returns true if currentUserData was successfully loaded and the dashboard
+// should be shown; false if login should not proceed (an error message has
+// already been shown, and the user has been signed out where applicable).
 async function loadUserData(uid) {
     try {
         // Check if it's a member login via identifier
@@ -165,12 +173,12 @@ async function loadUserData(uid) {
                 await auth.signOut();
                 adminLoginError.textContent = 'Access denied. Only Admin users can login here.';
                 adminLoginError.classList.add('show');
-                return;
+                return false;
             }
-            
+
             // Reset admin login flag
             isAdminLogin = false;
-            
+
         } else {
             // Member document doesn't exist
             if (isAdminLogin) {
@@ -179,7 +187,7 @@ async function loadUserData(uid) {
                 await auth.signOut();
                 adminLoginError.textContent = 'Admin account not found. Please create member entry in Firestore.';
                 adminLoginError.classList.add('show');
-                return;
+                return false;
             }
             
             // If member doesn't exist for anonymous/identifier login
@@ -191,7 +199,7 @@ async function loadUserData(uid) {
                 await auth.signOut();
                 memberLoginError.textContent = 'Member account not found. Please contact admin.';
                 memberLoginError.classList.add('show');
-                return;
+                return false;
             }
             
             // Fallback: Create default member (shouldn't happen in normal flow)
@@ -211,9 +219,18 @@ async function loadUserData(uid) {
                 createdAt: firebase.firestore.FieldValue.serverTimestamp()
             });
         }
+
+        return true;
     } catch (error) {
         console.error('Error loading user data:', error);
-        alert('Error loading user profile');
+        isAdminLogin = false;
+        try {
+            await auth.signOut();
+        } catch (signOutError) {
+            console.error('Error signing out after failed profile load:', signOutError);
+        }
+        alert('Error loading user profile: ' + (error && error.message ? error.message : error));
+        return false;
     }
 }
 
