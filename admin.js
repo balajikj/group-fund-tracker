@@ -1121,24 +1121,29 @@ async function handleAddExpense(e) {
                 id: doc.id,
                 ...doc.data()
             }));
-            
-            console.log('Total members found:', allMembers.length);
-            console.log('Members before expense:', allMembers.map(m => ({ name: m.name, contribution: m.lifetimeContribution })));
-            
-            if (allMembers.length === 0) {
+
+            // Admins have no financial stake in the fund - exclude them from the
+            // split so they are never charged a share and never shrink everyone
+            // else's share.
+            const splitMembers = allMembers.filter(member => member.role !== 'Admin');
+
+            console.log('Total members found:', allMembers.length, '| Splitting among:', splitMembers.length);
+            console.log('Members before expense:', splitMembers.map(m => ({ name: m.name, contribution: m.lifetimeContribution })));
+
+            if (splitMembers.length === 0) {
                 showFormError('No members found. Cannot split expense.');
                 return;
             }
-            
+
             // Calculate per-member share
-            const perMemberShare = amount / allMembers.length;
-            console.log(`Per member share: ₹${perMemberShare.toFixed(2)} (Total: ₹${amount.toFixed(2)} / ${allMembers.length} members)`);
-            
+            const perMemberShare = amount / splitMembers.length;
+            console.log(`Per member share: ₹${perMemberShare.toFixed(2)} (Total: ₹${amount.toFixed(2)} / ${splitMembers.length} members)`);
+
             // Create a batch for all updates
             const batch = db.batch();
-            
+
             // Update each member's lifetime contribution
-            allMembers.forEach(member => {
+            splitMembers.forEach(member => {
                 const memberRef = db.collection('members').doc(member.id);
                 const currentContribution = member.lifetimeContribution || 0;
                 const newContribution = currentContribution - perMemberShare;
@@ -1164,7 +1169,7 @@ async function handleAddExpense(e) {
             // Commit all updates at once (member updates + transaction)
             await batch.commit();
             
-            console.log(`Expense of ₹${amount.toFixed(2)} split equally: ₹${perMemberShare.toFixed(2)} per member across ${allMembers.length} members`);
+            console.log(`Expense of ₹${amount.toFixed(2)} split equally: ₹${perMemberShare.toFixed(2)} per member across ${splitMembers.length} members`);
             
             // Refresh dashboard
             await refreshDashboard();
