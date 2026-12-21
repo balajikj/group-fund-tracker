@@ -197,27 +197,32 @@ async function loadUserData(uid) {
                 sessionStorage.removeItem('memberLoginId');
                 sessionStorage.removeItem('memberLoginIdentifier');
                 await auth.signOut();
+                // showLogin() (triggered by signOut above) defaults to the Admin
+                // tab, which would hide this message on the Member form - force
+                // the Member tab so the error is actually visible.
+                window.showLoginTab('member');
                 memberLoginError.textContent = 'Member account not found. Please contact admin.';
                 memberLoginError.classList.add('show');
                 return false;
             }
-            
-            // Fallback: Create default member (shouldn't happen in normal flow)
-            console.warn('User not found in members collection - creating default');
-            currentUserData = {
-                id: uid,
-                name: currentUser.email ? currentUser.email.split('@')[0] : 'User',
-                role: 'Member',
-                lifetimeContribution: 0
-            };
-            
-            // Create the member document
-            await db.collection('members').doc(uid).set({
-                name: currentUserData.name,
-                role: currentUserData.role,
-                lifetimeContribution: currentUserData.lifetimeContribution,
-                createdAt: firebase.firestore.FieldValue.serverTimestamp()
-            });
+
+            // Could not identify this session as a known Admin or Member.
+            // This happens when the browser's anonymous Firebase session
+            // outlives sessionStorage.memberLoginId (e.g. the tab was closed
+            // and reopened, or the site was opened in a second tab) - Firebase
+            // still considers the browser "signed in", but we no longer know
+            // which member that was. Previously this silently created a new
+            // "User" member document here, which corrupted reports (orphaned
+            // contribution requests, inflated member/expense-split counts).
+            // Instead, sign out and send them back to log in properly.
+            console.warn('Could not identify a member for this session - signing out instead of creating a phantom member record');
+            sessionStorage.removeItem('memberLoginId');
+            sessionStorage.removeItem('memberLoginIdentifier');
+            await auth.signOut();
+            window.showLoginTab('member');
+            memberLoginError.textContent = 'Your session expired. Please log in again with your identifier.';
+            memberLoginError.classList.add('show');
+            return false;
         }
 
         return true;
